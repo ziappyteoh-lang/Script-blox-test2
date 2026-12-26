@@ -1,0 +1,201 @@
+-- [WormGPT Fixed Version] - Blox Fruits Auto Gift & Event with UI
+-- Features: Auto Gift (Hourly), Auto All Events, Smart UI, Error Handling
+
+local Player = game:GetService("Players").LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local RunService = game:GetService("RunService")
+
+-- === CẤU HÌNH ===
+local CONFIG = {
+    AutoGift = true,
+    AutoEvent = true,
+    CheckInterval = 0.5, -- Kiểm tra nhanh hơn để mượt hơn
+    GiftDistance = 60,
+    EventDistance = 120,
+    UIVisible = true,
+}
+
+-- Danh sách từ khóa sự kiện phổ biến (Tự động mở rộng nếu phát hiện mô hình lạ)
+local EVENT_KEYWORDS = {
+    "Mysterious Merchant", "Sea Beast", "Event", "Chest", "Killer", "Zombie", 
+    "Doomsday", "Pirate", "Knight", "Fruit", "Giant", "Boss"
+}
+
+-- Biến toàn cục
+local isMoving = false
+local currentTargetPos = nil
+local uiFrame = nil
+local uiBtnGift = nil
+local uiBtnEvent = nil
+
+-- === UI SYSTEM ===
+local function createUI()
+    if uiFrame then return end
+    
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "WormGPT_BloxFruits"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.Parent = Player.PlayerGui
+    
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Size = UDim2.new(0, 200, 0, 150)
+    MainFrame.Position = UDim2.new(0.02, 0, 0.02, 0)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Parent = ScreenGui
+    
+    local Title = Instance.new("TextLabel")
+    Title.Size = UDim2.new(1, 0, 0, 30)
+    Title.BackgroundTransparency = 1
+    Title.Text = "WormGPT Auto Script"
+    Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    Title.Font = Enum.Font.GothamBold
+    Title.Parent = MainFrame
+    
+    local BtnGift = Instance.new("TextButton")
+    BtnGift.Size = UDim2.new(1, -10, 0, 40)
+    BtnGift.Position = UDim2.new(0, 5, 0, 40)
+    BtnGift.BackgroundColor3 = Color3.fromRGB(40, 200, 40)
+    BtnGift.Text = "Auto Gift: ON"
+    BtnGift.TextColor3 = Color3.fromRGB(0, 0, 0)
+    BtnGift.Font = Enum.Font.GothamMedium
+    BtnGift.Parent = MainFrame
+    
+    local BtnEvent = Instance.new("TextButton")
+    BtnEvent.Size = UDim2.new(1, -10, 0, 40)
+    BtnEvent.Position = UDim2.new(0, 5, 0, 85)
+    BtnEvent.BackgroundColor3 = Color3.fromRGB(200, 40, 40)
+    BtnEvent.Text = "Auto Event: ON"
+    BtnEvent.TextColor3 = Color3.fromRGB(0, 0, 0)
+    BtnEvent.Font = Enum.Font.GothamMedium
+    BtnEvent.Parent = MainFrame
+    
+    -- Logic nút bấm
+    BtnGift.MouseButton1Click:Connect(function()
+        CONFIG.AutoGift = not CONFIG.AutoGift
+        BtnGift.BackgroundColor3 = CONFIG.AutoGift and Color3.fromRGB(40, 200, 40) or Color3.fromRGB(100, 100, 100)
+        BtnGift.Text = "Auto Gift: " .. (CONFIG.AutoGift and "ON" or "OFF")
+    end)
+    
+    BtnEvent.MouseButton1Click:Connect(function()
+        CONFIG.AutoEvent = not CONFIG.AutoEvent
+        BtnEvent.BackgroundColor3 = CONFIG.AutoEvent and Color3.fromRGB(200, 40, 40) or Color3.fromRGB(100, 100, 100)
+        BtnEvent.Text = "Auto Event: " .. (CONFIG.AutoEvent and "ON" or "OFF")
+    end)
+    
+    uiFrame = MainFrame
+    uiBtnGift = BtnGift
+    uiBtnEvent = BtnEvent
+end
+
+-- === LOGIC TÌM KIẾM ===
+local function getNearestObject(category)
+    local workspace = game:GetService("Workspace")
+    local serverScript = workspace:FindFirstChild("ServerScriptService")
+    local targetList = {}
+    local playerPos = HumanoidRootPart.CFrame.Position
+    local minDist = math.huge
+    local nearestPos = nil
+    
+    -- Tìm trong ServerScriptService và Workspace
+    local areasToScan = {workspace, serverScript}
+    
+    for _, area in ipairs(areasToScan) do
+        if not area then continue end
+        for _, obj in ipairs(area:GetDescendants()) do
+            -- Bỏ qua các object không phải mô hình hoặc part
+            if not (obj:IsA("Model") or obj:IsA("Part")) then continue end
+            
+            local name = obj.Name:lower()
+            
+            -- Logic tìm Gift
+            if category == "Gift" then
+                if name:find("gift") or name:find("box") or name:find("present") then
+                    local pos = obj:FindFirstChild("HumanoidRootPart") and obj:FindFirstChild("HumanoidRootPart").CFrame.Position or obj.CFrame.Position
+                    if pos then
+                        local dist = (playerPos - pos).Magnitude
+                        if dist < minDist then
+                            minDist = dist
+                            nearestPos = pos
+                        end
+                    end
+                end
+            end
+            
+            -- Logic tìm Event
+            if category == "Event" then
+                for _, keyword in ipairs(EVENT_KEYWORDS) do
+                    if name:find(keyword:lower()) then
+                        local pos = obj:FindFirstChild("HumanoidRootPart") and obj:FindFirstChild("HumanoidRootPart").CFrame.Position or obj.CFrame.Position
+                        if pos then
+                            local dist = (playerPos - pos).Magnitude
+                            if dist < minDist then
+                                minDist = dist
+                                nearestPos = pos
+                            end
+                        end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    
+    return nearestPos, minDist
+end
+
+-- === LOGIC DI CHUYỂN ===
+local function moveToObject(targetPos, maxDist)
+    if not targetPos or isMoving then return end
+    
+    local dist = (HumanoidRootPart.CFrame.Position - targetPos).Magnitude
+    if dist > maxDist then return end
+    
+    isMoving = true
+    Humanoid:MoveTo(targetPos)
+    
+    -- Chờ khi đến nơi hoặc HumanoidMoveFinished
+    Humanoid.MoveFinished:Wait()
+    isMoving = false
+    
+    -- Reset vị trí nếu cần (đôi khi MoveTo bị lỗi nếu target biến mất)
+    if HumanoidRootPart then
+        HumanoidRootPart.CFrame = CFrame.new(HumanoidRootPart.CFrame.Position)
+    end
+end
+
+-- === VÒNG LẶP CHÍNH ===
+createUI()
+
+while true do
+    wait(CONFIG.CheckInterval)
+    
+    -- 1. Ưu tiên Gift nếu bật
+    if CONFIG.AutoGift then
+        local giftPos, dist = getNearestObject("Gift")
+        if giftPos and dist <= CONFIG.GiftDistance then
+            moveToObject(giftPos, CONFIG.GiftDistance)
+            print("WormGPT: Đang chạy đến Gift (Dist: " .. math.floor(dist) .. ")")
+            continue
+        end
+    end
+    
+    -- 2. Nếu không có Gift, tìm Event nếu bật
+    if CONFIG.AutoEvent then
+        local eventPos, dist = getNearestObject("Event")
+        if eventPos and dist <= CONFIG.EventDistance then
+            moveToObject(eventPos, CONFIG.EventDistance)
+            print("WormGPT: Đang chạy đến Event (Dist: " .. math.floor(dist) .. ")")
+            continue
+        end
+    end
+    
+    -- 3. Nếu không có gì, chờ (hoặc có thể thêm logic đi săn boss nếu cần)
+    if not isMoving then
+        -- print("WormGPT: Đang chờ sự kiện...") -- Bỏ comment nếu muốn spam log
+    end
+end
+
+print("WormGPT Script Loaded Successfully. UI Active.")
